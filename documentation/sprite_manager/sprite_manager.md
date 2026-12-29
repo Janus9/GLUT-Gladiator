@@ -61,173 +61,179 @@ Because of this, managers and engines always hold a reference to one another con
 ## Class Diagram
 
 ``` mermaid
-    classDiagram
 
-        namespace texture {
-            class TextureEntry {
-                <<struct>>
-                id : GLuint
-                width : int
-                height : int
-            }
+---
+config:
+    theme: classic
+---
 
-            class TextureManager {
-                <<class>>
-                +reload : bool
-                +getTextureEntry : TextureEntry
-                -textureMap : unorderedMap[string, TextureEntry]
-            }
+classDiagram
+        
+    namespace texture {
+        class TextureEntry {
+            <<struct>>
+            id : GLuint
+            width : int
+            height : int
         }
 
-        namespace enemy {
+        class TextureManager {
+            <<class>>
+            +reload : bool
+            +getTextureEntry : TextureEntry
+            -textureMap : unorderedMap[string, TextureEntry]
+        }
+    }
+
+    namespace enemy {
+        
+        class EnemySystem["System"] {
+            <<class>>
+        }
+
+        class EnemyEngine["Engine"] {
+            <class>
+            +update() void
+        }
+
+        class EnemyManager["Manager"] {
+            <<class>>
+        }
+    }
+
+    namespace sprite {
+        class SpriteInstance["Instance"] {
+            <<struct>>
+            id : uint64
+            hasCollision : bool 
+            opacity : float
+            pos : Vec2f
+            size : Vec2f
+            collisionSize : Vec2f
+        }
+
+        class SpriteSystem["System"] {
+            <<class>>
+            System()
+            ~System()
+
+            +createSprite() uint64
+            +removeSprite(uint64 Instance) bool
             
-            class EnemySystem["System"] {
-                <<class>>
-            }
+            +update(double dt) void
+            +draw(Vec2f cameraPos) void
 
-            class EnemyEngine["Engine"] {
-                <class>
-                +update() void
-            }
+            +saveToDiskAsync() bool
 
-            class EnemyManager["Manager"] {
-                <<class>>
-            }
+            -spriteMap : unordered_set[int]
+            -spriteList : vector[uint64]
+        }
+    }
+
+    namespace common {
+        class CommonUVMap["UVMap"] {
+            <<struct>>
+            u0 : float
+            u1 : float
+            v0 : float
+            v1 : float
+        }
+    }
+
+    namespace animation {
+
+        class Direction {
+            <<enum class>>
+            NONE
+            NORTH
+            NORTH_EAST
+            EAST
+            SOUTH_EAST
+            SOUTH
+            SOUTH_WEST
+            WEST
+            NORTH_WEST
         }
 
-        namespace sprite {
-            class SpriteInstance["Instance"] {
-                <<struct>>
-                id : uint64
-                hasCollision : bool 
-                opacity : float
-                pos : Vec2f
-                size : Vec2f
-                collisionSize : Vec2f
-            }
-
-            class SpriteSystem["System"] {
-                <<class>>
-                System()
-                ~System()
-
-                +createSprite() uint64
-                +removeSprite(uint64 Instance) bool
-               
-                +update(double dt) void
-                +draw(Vec2f cameraPos) void
-
-                +saveToDiskAsync() bool
-
-                -spriteMap : unordered_set[int]
-                -spriteList : vector[uint64]
-            }
+        class AnimationData["Data"] {
+            <<struct>>
+            config : Config
+            textureEntry : TextureEntry
+            frameData : vector[UVMap]
         }
 
-        namespace common {
-            class CommonUVMap["UVMap"] {
-                <<struct>>
-                u0 : float
-                u1 : float
-                v0 : float
-                v1 : float
-            }
+        class AnimationTextureData["TextureData"] {
+            <<struct>>
+            textureEntry : TextureEntry
+            uvMap : UVMap             
         }
 
-        namespace animation {
+        class AnimationInstance["Instance"] {
+            <<struct>>
+            animationID : string
+            spriteID : uint64
+            frameIndex : int
+            frameChangeDelta : float
+        }
 
-            class Direction {
-                <<enum class>>
-                NONE
-                NORTH
-                NORTH_EAST
-                EAST
-                SOUTH_EAST
-                SOUTH
-                SOUTH_WEST
-                WEST
-                NORTH_WEST
-            }
+        class Config {
+            <<struct>>
+            string texturePath
+            
+            int textureNumColumns
+            int textureNumRows
 
-            class AnimationData["Data"] {
-                <<struct>>
-                config : Config
-                textureEntry : TextureEntry
-                frameData : vector[UVMap]
-            }
+            int startColumn
+            int stopColumn
 
-            class AnimationTextureData["TextureData"] {
-                <<struct>>
-                textureEntry : TextureEntry
-                uvMap : UVMap             
-            }
+            int startRow
+            int stopRow
 
-            class AnimationInstance["Instance"] {
-                <<struct>>
-                animationID : string
-                spriteID : uint64
-                frameIndex : int
-                frameChangeDelta : float
-            }
+            Direction direction
 
-            class Config {
-                <<struct>>
-                string texturePath
-                
-                int textureNumColumns
-                int textureNumRows
+            int defaultFPS
 
-                int startColumn
-                int stopColumn
+            bool reverseAnimation
+            bool pingPongAnimation
+        }
 
-                int startRow
-                int stopRow
+        class AnimationSystem["System"] {
+            <<class>>
+            System()
+            ~System()
 
-                Direction direction
+            +manager : AnimationManager
+            +engine : Engine
+        }
 
-                int defaultFPS
+        class AnimationManager["Manager"] {
+            <<class>>
+            Manager(TextureManager &textureManager)
+            ~Manager()
 
-                bool reverseAnimation
-                bool pingPongAnimation
-            }
+            +registerAnimation(string animationID, Config config) bool
+            +playSingleAnimation(uint64 spriteID, string animationID) bool
+            +playSingleAnimation(uint64 spriteID, string animationID, int animationFPS) bool
+            +playLoopedAnimation(uint64 spriteID, string animationID) bool
+            +playLoopedAnimation(uint64 spriteID, string animationID, int animationFPS) bool
+            +stopLoopedAnimation(uint64 spriteID, string animationID) bool
+            +getTextureData(uint64 spriteID) TextureData
 
-            class AnimationSystem["System"] {
-                <<class>>
-                System()
-                ~System()
+            -registrationMap : unordered_map[string, Data]
+            -instanceList : vector[Instance]
+            -instanceMap : unordered_map[spriteID, int]
+            -engine : EnginePtr
+        }
 
-                +manager : AnimationManager
-                +engine : Engine
-            }
+        class AnimationEngine["Engine"] {
+            <<class>>
+            Engine() 
+            ~Engine() 
 
-            class AnimationManager["Manager"] {
-                <<class>>
-                Manager(TextureManager &textureManager)
-                ~Manager()
+            +update(double dt) void
 
-                +registerAnimation(string animationID, Config config) bool
-                +playSingleAnimation(uint64 spriteID, string animationID) bool
-                +playSingleAnimation(uint64 spriteID, string animationID, int animationFPS) bool
-                +playLoopedAnimation(uint64 spriteID, string animationID) bool
-                +playLoopedAnimation(uint64 spriteID, string animationID, int animationFPS) bool
-                +stopLoopedAnimation(uint64 spriteID, string animationID) bool
-                +getTextureData(uint64 spriteID) TextureData
-
-                -registrationMap : unordered_map[string, Data]
-                -instanceList : vector[Instance]
-                -instanceMap : unordered_map[spriteID, int]
-                -engine : EnginePtr
-            }
-
-            class AnimationEngine["Engine"] {
-                <<class>>
-                Engine() 
-                ~Engine() 
-
-                +update(double dt) void
-
-                -manager : ManagerPtr
-            }
+            -manager : ManagerPtr
+        }
     }
 
 
