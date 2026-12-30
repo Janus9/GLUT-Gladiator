@@ -89,6 +89,7 @@ classDiagram
             +draw(Vec2f cameraPos) void
 
             +saveToDiskAsync() bool
+            +loadFromDiskAsync() bool
 
             -spriteMap : unordered_set[int]
             -spriteList : vector[Instance]
@@ -173,6 +174,7 @@ classDiagram
             System()
             ~System()
 
+            +loadConfig() bool
             +registerAnimation(string animationID, Config config) bool  
             +createInstance(uint64 spriteID, animationID) bool
             +removeInstance(uint64 spriteID) bool    
@@ -214,6 +216,8 @@ classDiagram
     EnemySystem --> SpriteSystem : Requires
 
     note for AnimationSystem "Play animation methods are responsible for creating an instance if one does not exist. <br/> However, removeInstance method must be called to remove it. We can either do an automatic cleanup, or manual cleanup from the user."
+
+    note for AnimationSystem "loadConfig reads the TOML file containing animation registrations"
 ```
 
 # Animation System

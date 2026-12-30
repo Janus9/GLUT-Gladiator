@@ -26,8 +26,9 @@ saves/
 *.gg_world
 *.gg_pickups
 
-# Ignore Mr. Claude
-CLAUDE.md
+# Local agent instructions
+/AGENT.MD
+/Claude.MD
 
 # DOXYGEN #
 html/
