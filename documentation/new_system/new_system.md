@@ -136,9 +136,17 @@ classDiagram
             spriteID : uint64
             state : State
             frameIndex : int
+            frameStep : int
             frameChangeDelta : double
+            cyclesCompleted : uint32_t
             animationsQueued : int
             animationFPS : int
+        }
+
+        class AnimationPlaybackStatus["PlaybackStatus"] {
+            <<struct>>
+            state : State
+            cyclesCompleted : uint32_t
         }
 
         class AnimationConfig["Config"] {
@@ -182,7 +190,7 @@ classDiagram
             +playSingleAnimation(uint64 spriteID, string animationID, int animationFPS) bool
             +playLoopedAnimation(uint64 spriteID, string animationID) bool
             +playLoopedAnimation(uint64 spriteID, string animationID, int animationFPS) bool
-            +stopLoopedAnimation(uint64 spriteID, string animationID) bool
+            +getPlaybackStatus(uint64 spriteID, PlaybackStatus& outStatus) bool
             +getTextureData(uint64 spriteID) UVMap
 
             +update(double dt) void
@@ -192,6 +200,7 @@ classDiagram
             -instanceMap : unordered_map[spriteID, int]
             -textureList : vector[TextureEntry]
         }
+        %% AnimationSystem : +stopLoopedAnimation(uint64 spriteID, string animationID) bool
     }
 
 
@@ -218,6 +227,8 @@ classDiagram
     note for AnimationSystem "Play animation methods are responsible for creating an instance if one does not exist. <br/> However, removeInstance method must be called to remove it. We can either do an automatic cleanup, or manual cleanup from the user."
 
     note for AnimationSystem "loadConfig reads the TOML file containing animation registrations"
+
+    note for AnimationPlaybackStatus "cyclesCompleted counts loops since the last successful play call.<br/>It resets to 0 on play, then increments on each wrap or full ping-pong round trip.<br/>A one-frame loop counts each elapsed frame duration. A one-shot finishes in IDLE."
 ```
 
 # Animation System
@@ -228,7 +239,6 @@ flowchart LR
     Register["registerAnimation()"]
     PlaySingle["playSingleAnimation()"]
     PlayLooped["playLoopedAnimation()"]
-    StopLooped["stopLoopedAnimation()"]
     Update["update()"]
     GetTexture["getTextureData()"]
 
@@ -240,7 +250,6 @@ flowchart LR
 
     PlaySingle --> InstanceMap
     PlayLooped --> InstanceMap
-    StopLooped --> InstanceMap
 
     InstanceMap --> InstanceList
 
@@ -254,43 +263,29 @@ flowchart LR
 ## Update Method Flowchart
 ``` mermaid
 flowchart TD
-    Update["update()"]
-
-    TimeElapsed{"Has 1/60 second elapsed?"}
-    ForEach{"For each instance in instanceList"}
+    Update["update(dt), with dt in seconds"]
     RegistrationMap@{ shape: das, label: "registrationMap" }
-    DataFound{"Was animation data found?"}
-    HasQueued{"Is instanceState set to PLAYING or LOOPED"}
-    FrameElapsed{"Is frameChangeDelta greater than<br/>1000.0f / animationFPS?"}
-    ResetIndex["Set animationIndex to 0"]
-    IncrementIndex["Increase animationIndex by 1"]
-    Continue["Continue"]
-    MaxFrame["Is frameIndex >= frameData.size()"]
-    ResetFrameDelta["Set frameChangeDelta to 0"]
 
-    Update --> TimeElapsed
-    TimeElapsed -->|Yes| ForEach
-    ForEach -->|Do| RegistrationMap
-    RegistrationMap --> DataFound
-
-    DataFound -->|Yes| HasQueued
-    DataFound -->|No| Continue
-
-    HasQueued -->|Yes| FrameElapsed
-    HasQueued -->|No| Continue
-
-    FrameElapsed --> |Yes| MaxFrame
-    FrameElapsed --> |No| Continue
-
-    MaxFrame --> |Yes| ResetIndex
-    MaxFrame --> |No| IncrementIndex
-
-    IncrementIndex --> ResetFrameDelta
-    ResetIndex --> ResetFrameDelta
-
-    ResetFrameDelta --> Continue
-
-    Continue --> ForEach
+    Update --> NextInstance{"Is there another instance?"}
+    NextInstance -->|No| Done["Return"]
+    NextInstance -->|Yes| Active{"Is state PLAYING or LOOPED?"}
+    Active -->|No| NextInstance
+    Active -->|Yes| RegistrationMap --> DataFound{"Was animation data found?"}
+    DataFound -->|No| NextInstance
+    DataFound -->|Yes| Accumulate["Add dt to frameChangeDelta<br/>Set frameDuration to 1.0 / instance.animationFPS"]
+    Accumulate --> FrameElapsed{"Has frameChangeDelta reached frameDuration?"}
+    FrameElapsed -->|No| NextInstance
+    FrameElapsed -->|Yes| NextFrame["Subtract frameDuration from frameChangeDelta<br/>Set nextFrame to frameIndex + frameStep"]
+    NextFrame --> InBounds{"Is nextFrame within the clip?"}
+    InBounds -->|Yes| Advance["Set frameIndex to nextFrame"] --> ReturnedToStart
+    InBounds -->|No| Single{"Is state PLAYING?"}
+    Single -->|Yes| Finish["Set state to IDLE and clear frameChangeDelta<br/>Keep the current frame"] --> NextInstance
+    Single -->|No| PingPong{"Is ping-pong enabled with more than one frame?"}
+    PingPong -->|Yes| Bounce["Negate frameStep and add it to frameIndex"] --> ReturnedToStart
+    ReturnedToStart{"Did a LOOPED ping-pong clip return to its starting frame?"}
+    ReturnedToStart -->|No| FrameElapsed
+    ReturnedToStart -->|Yes| CountCycle["Increment cyclesCompleted"] --> FrameElapsed
+    PingPong -->|No| Wrap["Wrap to frame 0 when stepping forward<br/>or to the last frame when stepping backward"] --> CountCycle
 ```
 
 ## PlaySingleAnimation Method Flowchart
@@ -302,9 +297,11 @@ flowchart TD
 
     Play --> RegistrationMap --> AnimationFound{"Does animationID exist?"}
     AnimationFound -->|No| ReturnFalse["Return false"]
-    AnimationFound -->|Yes| InstanceMap --> InstanceFound{"Does spriteID have an instance?"}
+    AnimationFound -->|Yes| ValidFPS{"Is FPS omitted or positive?"}
+    ValidFPS -->|No| ReturnFalse
+    ValidFPS -->|Yes| InstanceMap --> InstanceFound{"Does spriteID have an instance?"}
     InstanceFound -->|Yes| IDMatch{"Does the instance use this animationID?"}
-    InstanceFound -->|No| CreateInstance["Call createInstance(spriteID, animationID)"]
+    InstanceFound -->|No| CreateInstance["Call createInstance(spriteID, animationID)<br/>Retain the previous instance FPS if replacing a clip"]
     IDMatch -->|No| CreateInstance
     CreateInstance --> Created{"Did createInstance succeed?"}
     Created -->|No| ReturnFalse
@@ -313,12 +310,49 @@ flowchart TD
 
     FPSProvided -->|Yes| SetFPS["Store the supplied FPS in instance.animationFPS"] --> Reverse
     FPSProvided -->|No| Reverse{"Is config.reverseAnimation enabled?"}
-    Reverse -->|Yes| LastFrame["Set frameIndex to the last frame"] --> SetPlaying
-    Reverse -->|No| FirstFrame["Set frameIndex to 0"] --> SetPlaying
-    SetPlaying["Reset frameChangeDelta to 0 and set state to PLAYING"] --> ReturnTrue["Return true"]
+    Reverse -->|Yes| LastFrame["Set frameIndex to the last frame and frameStep to -1"] --> SetPlaying
+    Reverse -->|No| FirstFrame["Set frameIndex to 0 and frameStep to +1"] --> SetPlaying
+    SetPlaying["Clear frameChangeDelta and cyclesCompleted<br/>Set state to PLAYING"] --> ReturnTrue["Return true"]
 ```
 
 While the instance is `PLAYING`, `update()` uses `instance.animationFPS` to time each frame. It advances toward the last frame for forward playback or toward frame `0` for reverse playback, then sets the instance to `IDLE` after the final frame has elapsed. The `pingPongAnimation` setting applies only to looped playback.
+
+## PlayLoopedAnimation Method Flowchart
+``` mermaid
+flowchart TD
+    Play["playLoopedAnimation(spriteID, animationID, optional FPS)"]
+    RegistrationMap@{ shape: das, label: "registrationMap" }
+    InstanceMap@{ shape: das, label: "instanceMap" }
+
+    Play --> RegistrationMap --> AnimationFound{"Does animationID exist?"}
+    AnimationFound -->|No| ReturnFalse["Return false"]
+    AnimationFound -->|Yes| ValidFPS{"Is FPS omitted or positive?"}
+    ValidFPS -->|No| ReturnFalse
+    ValidFPS -->|Yes| InstanceMap --> InstanceFound{"Does spriteID have an instance?"}
+    InstanceFound -->|Yes| IDMatch{"Does the instance use this animationID?"}
+    InstanceFound -->|No| CreateInstance["Call createInstance(spriteID, animationID)<br/>Retain the previous instance FPS if replacing a clip"]
+    IDMatch -->|No| CreateInstance
+    CreateInstance --> Created{"Did createInstance succeed?"}
+    Created -->|No| ReturnFalse
+    Created -->|Yes| FPSProvided
+    IDMatch -->|Yes| FPSProvided{"Was an FPS supplied?"}
+
+    FPSProvided -->|Yes| SetFPS["Store the supplied FPS in instance.animationFPS"] --> Reverse
+    FPSProvided -->|No| Reverse{"Is config.reverseAnimation enabled?"}
+    Reverse -->|Yes| LastFrame["Set frameIndex to the last frame and frameStep to -1"] --> SetLooped
+    Reverse -->|No| FirstFrame["Set frameIndex to 0 and frameStep to +1"] --> SetLooped
+    SetLooped["Clear frameChangeDelta and cyclesCompleted<br/>Set state to LOOPED"] --> ReturnTrue["Return true"]
+```
+
+Both play methods restart the requested clip, even when it is already playing. The FPS override applies to the instance. A new instance without an override starts with the registration's `defaultFPS`, and an existing instance keeps its FPS when the caller omits the override.
+
+## Querying Playback Status
+
+`getPlaybackStatus(spriteID, outStatus)` returns `true` and copies the instance's `state` and `cyclesCompleted` into `outStatus`. It returns `false` if the sprite has no animation instance, leaving `outStatus` untouched.
+
+`cyclesCompleted` is a `uint32_t` loop counter. It starts at zero and resets on every successful play call. A regular loop increments it when it wraps. A ping-pong loop increments it when it returns to its starting frame after traveling in both directions. A one-frame loop increments it each time its frame duration elapses. One-shot completion is indicated by `IDLE`.
+
+An enemy waiting for a walk cycle to finish can save the current counter and start its attack when the value changes. After the attack reaches `IDLE`, the enemy chooses its next clip.
 
 ## CreateInstance Method Flowchart
 ``` mermaid
@@ -334,8 +368,8 @@ createInstance["`createInstance(**spriteID**, **animationID**)`"]
 returnFalse["`return **false**`"]
 returnTrue["`return **true**`"]
 
-override["`Override existing instance with values from animationID lookup`"]
-create["`Create new instance from values from animationID lookup`"]
+override["Override existing instance with values from animationID lookup<br/>Set cyclesCompleted to 0"]
+create["Create new instance from values from animationID lookup<br/>Set cyclesCompleted to 0"]
 
 createInstance --> registrationMap --> animationFound{"Does animationID exist in registration map?"}
 animationFound --> |Yes| instanceMap --> instanceFound{"Does instance exist in instance map?"}
