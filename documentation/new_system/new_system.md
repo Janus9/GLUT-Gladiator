@@ -190,6 +190,8 @@ classDiagram
             +playSingleAnimation(uint64 spriteID, string animationID, int animationFPS) bool
             +playLoopedAnimation(uint64 spriteID, string animationID) bool
             +playLoopedAnimation(uint64 spriteID, string animationID, int animationFPS) bool
+            +showFrame(uint64_t spriteID, int frameIndex) bool
+            +showFrame(uint64_t spriteID, string animationID, int frameIndex) bool
             +getPlaybackStatus(uint64 spriteID, PlaybackStatus& outStatus) bool
             +getTextureData(uint64 spriteID) UVMap
 
@@ -345,6 +347,49 @@ flowchart TD
 ```
 
 Both play methods restart the requested clip, even when it is already playing. The FPS override applies to the instance. A new instance without an override starts with the registration's `defaultFPS`, and an existing instance keeps its FPS when the caller omits the override.
+
+## ShowFrame Using the Bound Animation
+
+``` mermaid
+flowchart TD
+    ShowFrame["showFrame(spriteID, frameIndex)"]
+    InstanceMap@{ shape: das, label: "instanceMap" }
+    RegistrationMap@{ shape: das, label: "registrationMap" }
+
+    ShowFrame --> InstanceMap --> InstanceFound{"Does spriteID have an instance?"}
+    InstanceFound -->|No| ReturnFalse["Return false"]
+    InstanceFound -->|Yes| ReadID["Read animationID from the instance"] --> RegistrationMap
+    RegistrationMap --> AnimationFound{"Does animationID exist?"}
+    AnimationFound -->|No| ReturnFalse
+    AnimationFound -->|Yes| ValidIndex{"Is frameIndex within the clip?"}
+    ValidIndex -->|No| ReturnFalse
+    ValidIndex -->|Yes| SetFrame["Set instance.frameIndex to frameIndex<br/>Clear frameChangeDelta and set state to IDLE"]
+    SetFrame --> ReturnTrue["Return true"]
+```
+
+## ShowFrame Using an Explicit Animation ID
+
+``` mermaid
+flowchart TD
+    ShowFrame["showFrame(spriteID, animationID, frameIndex)"]
+    RegistrationMap@{ shape: das, label: "registrationMap" }
+    InstanceMap@{ shape: das, label: "instanceMap" }
+
+    ShowFrame --> RegistrationMap --> AnimationFound{"Does animationID exist?"}
+    AnimationFound -->|No| ReturnFalse["Return false"]
+    AnimationFound -->|Yes| ValidIndex{"Is frameIndex within the clip?"}
+    ValidIndex -->|No| ReturnFalse
+    ValidIndex -->|Yes| InstanceMap --> InstanceFound{"Does spriteID have an instance?"}
+    InstanceFound -->|Yes| Replace["Replace the instance's animation data using animationID<br/>Keep its current animationFPS"]
+    InstanceFound -->|No| Create["Create the instance using animationID<br/>Initialize animationFPS from the registration"]
+    Replace --> Bound{"Did binding succeed?"}
+    Create --> Bound
+    Bound -->|No| ReturnFalse
+    Bound -->|Yes| SetFrame["Set instance.frameIndex to frameIndex<br/>Clear frameChangeDelta and set state to IDLE"]
+    SetFrame --> ReturnTrue["Return true"]
+```
+
+Both overloads accept zero-based indices within the clip. Validation happens before an instance is created or changed, so an unknown animation ID or an out-of-range index leaves playback alone. A successful call holds the selected frame in `IDLE` until another call changes it.
 
 ## Querying Playback Status
 
