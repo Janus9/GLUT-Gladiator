@@ -296,32 +296,29 @@ flowchart TD
 ## PlaySingleAnimation Method Flowchart
 ``` mermaid
 flowchart TD
+    Play["playSingleAnimation(spriteID, animationID, optional FPS)"]
+    RegistrationMap@{ shape: das, label: "registrationMap" }
+    InstanceMap@{ shape: das, label: "instanceMap" }
 
-createInstance["`createInstance()`"]
-playSingleAnimation["`playSingleAnimation()`"]
-createInstance["`createInstance()`"]
+    Play --> RegistrationMap --> AnimationFound{"Does animationID exist?"}
+    AnimationFound -->|No| ReturnFalse["Return false"]
+    AnimationFound -->|Yes| InstanceMap --> InstanceFound{"Does spriteID have an instance?"}
+    InstanceFound -->|Yes| IDMatch{"Does the instance use this animationID?"}
+    InstanceFound -->|No| CreateInstance["Call createInstance(spriteID, animationID)"]
+    IDMatch -->|No| CreateInstance
+    CreateInstance --> Created{"Did createInstance succeed?"}
+    Created -->|No| ReturnFalse
+    Created -->|Yes| FPSProvided
+    IDMatch -->|Yes| FPSProvided{"Was an FPS supplied?"}
 
-registrationMap@{ shape: das, label: "registrationMap" }
-instanceMap@{ shape: das, label: "instanceMap" }
-instanceList@{ shape: bow-rect, label: "instanceList" }
-
-returnFalse["`return **false**`"]
-returnTrue["`return **true**`"]
-
-playSingleAnimation --> registrationMap --> animationFound{"Does animationID exist in registration map?"}
-animationFound --> |"Yes"| instanceMap --> instanceFound{"Does spriteID exist in instance map?"}
-animationFound --> |"No"| returnFalse
-instanceFound --> |"Yes"| idMatch{"`Does animationID match what is in the instance?`"} 
-
-idMatch --> |"Yes"| setPlaying
-idMatch --> |"No"| createInstance --> setPlaying
-
-setPlaying["`Set instance.state to PLAYING and instance.frameIndex to 0`"]
-instanceFound --> |"No"| createInstance
-createInstance --> setPlaying
-setPlaying --> returnTrue
-
+    FPSProvided -->|Yes| SetFPS["Store the supplied FPS in instance.animationFPS"] --> Reverse
+    FPSProvided -->|No| Reverse{"Is config.reverseAnimation enabled?"}
+    Reverse -->|Yes| LastFrame["Set frameIndex to the last frame"] --> SetPlaying
+    Reverse -->|No| FirstFrame["Set frameIndex to 0"] --> SetPlaying
+    SetPlaying["Reset frameChangeDelta to 0 and set state to PLAYING"] --> ReturnTrue["Return true"]
 ```
+
+While the instance is `PLAYING`, `update()` uses `instance.animationFPS` to time each frame. It advances toward the last frame for forward playback or toward frame `0` for reverse playback, then sets the instance to `IDLE` after the final frame has elapsed. The `pingPongAnimation` setting applies only to looped playback.
 
 ## CreateInstance Method Flowchart
 ``` mermaid

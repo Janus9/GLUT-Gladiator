@@ -29,6 +29,8 @@ saves/
 # Local agent instructions
 /AGENT.MD
 /Claude.MD
+/documentation/new_system/AGENT.md
+/documentation/new_system/Claude.md
 
 # DOXYGEN #
 html/
