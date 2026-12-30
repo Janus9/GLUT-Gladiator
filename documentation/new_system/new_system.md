@@ -206,15 +206,13 @@ classDiagram
     }
 
 
-    AnimationSystem --> TextureManager : Requires
+    AnimationSystem ..> TextureManager : Looks up textures
 
-    AnimationConfig ..> CommonDirection : Uses type
-    AnimationData "1" *-- "*" CommonUVMap : Owns
-    AnimationData "1" *-- "1" AnimationConfig : Owns
-    AnimationData ..> TextureEntry : Uses type
+    AnimationData "1" *-- "0..*" CommonUVMap
+    AnimationData "1" *-- "1" AnimationConfig
 
-    AnimationSystem "1" *-- "*" AnimationData : Owns
-    AnimationSystem "1" *-- "*" AnimationInstance : Owns
+    AnimationSystem "1" *-- "0..*" AnimationData
+    AnimationSystem "1" *-- "0..*" AnimationInstance
 
     TextureManager "1" *-- "*" TextureEntry : Owns
 
@@ -229,6 +227,8 @@ classDiagram
     note for AnimationSystem "Play animation methods are responsible for creating an instance if one does not exist. <br/> However, removeInstance method must be called to remove it. We can either do an automatic cleanup, or manual cleanup from the user."
 
     note for AnimationSystem "loadConfig reads the TOML file containing animation registrations"
+
+    note for AnimationData "textureEntry stores a copy of the texture metadata.<br/>TextureManager manages the OpenGL texture lifetime."
 
     note for AnimationPlaybackStatus "cyclesCompleted counts loops since the last successful play call.<br/>It resets to 0 on play, then increments on each wrap or full ping-pong round trip.<br/>A one-frame loop counts each elapsed frame duration. A one-shot finishes in IDLE."
 ```
